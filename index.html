@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>国家贸易依赖与安全依附象限图 (2024数据版)</title>
+    <script src="https://cdn.plot.ly/plotly-2.24.1.min.js"></script>
+    <style>
+        /* --- 基础布局样式 --- */
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif; }
+        body { background-color: #f0f2f5; color: #333; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        
+        header {
+            background: #2c3e50; color: white; padding: 15px 25px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1); z-index: 10;
+            flex-shrink: 0; display: flex; justify-content: space-between; align-items: center;
+        }
+        .header-title h1 { font-size: 20px; font-weight: 600; }
+        .header-title p { font-size: 12px; opacity: 0.8; margin-top: 4px; }
+        .threshold-tag { background: rgba(255,255,255,0.15); padding: 5px 12px; border-radius: 4px; font-size: 12px; }
+
+        .main-content { display: flex; flex: 1; height: calc(100vh - 70px); }
+        
+        /* 图表区 */
+        .chart-wrapper { flex: 1; position: relative; background: white; min-width: 0; }
+        #chart { width: 100%; height: 100%; }
+
+        /* 悬浮控制按钮 */
+        .chart-controls {
+            position: absolute; bottom: 30px; right: 30px; display: flex; gap: 10px; z-index: 5;
+        }
+        .chart-btn {
+            width: 40px; height: 40px; border-radius: 50%; border: none;
+            background: white; box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            font-size: 18px; cursor: pointer; color: #2c3e50;
+            display: flex; align-items: center; justify-content: center;
+            transition: all 0.2s;
+        }
+        .chart-btn:hover { background: #f8f9fa; transform: translateY(-2px); }
+
+        /* 侧边栏 */
+        .sidebar {
+            width: 340px; background: #f8f9fa; border-left: 1px solid #ddd;
+            display: flex; flex-direction: column; z-index: 20;
+            box-shadow: -2px 0 10px rgba(0,0,0,0.05);
+        }
+        .sidebar-content { padding: 20px; overflow-y: auto; flex: 1; }
+
+        .info-card { background: white; border-radius: 8px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); margin-bottom: 20px; position: sticky; top: 0; z-index: 10;}
+        .country-name { font-size: 22px; font-weight: 700; color: #2c3e50; border-bottom: 2px solid #f0f0f0; padding-bottom: 10px; margin-bottom: 10px; }
+        .country-quadrant { font-size: 13px; color: #666; margin-bottom: 15px; background: #eee; padding: 4px 8px; border-radius: 4px; display: inline-block;}
+
+        .data-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .data-item { background: #f8f9fa; padding: 10px; border-radius: 6px; }
+        .data-item.full-width { grid-column: span 2; background: #e3f2fd; border: 1px solid #bbdefb; }
+        .data-label { font-size: 12px; color: #666; }
+        .data-value { font-size: 16px; font-weight: 700; color: #2c3e50; }
+
+        /* 标签列表 */
+        .highlight-section h3 { font-size: 14px; margin-bottom: 10px; color: #333; margin-top: 20px; border-left: 3px solid #2c3e50; padding-left: 8px;}
+        .highlight-section h3:first-child { margin-top: 0; }
+        .highlight-list { display: flex; flex-wrap: wrap; gap: 6px; }
+        .tag-btn {
+            background: white; border: 1px solid #ccc; padding: 5px 10px;
+            border-radius: 15px; font-size: 12px; cursor: pointer; transition: all 0.2s;
+        }
+        .tag-btn:hover { border-color: #2c3e50; background: #f0f2f5; }
+        .tag-btn.active { background: #2c3e50; color: white; border-color: #2c3e50; }
+        /* 重点高亮按钮样式 */
+        .tag-btn.priority { border-color: #1976D2; color: #1565C0; background: #E3F2FD; font-weight: 600; }
+        .tag-btn.priority:hover { background: #BBDEFB; }
+        .tag-btn.priority.active { background: #1565C0; color: white; }
+
+        @media (max-width: 900px) {
+            .main-content { flex-direction: column; }
+            .chart-wrapper { height: 50vh; }
+            .sidebar { width: 100%; height: auto; border-left: none; border-top: 1px solid #ddd; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="header-title">
+            <h1>国家贸易依赖与安全依附象限图</h1>
+            <p>已整合最新全球互联网普及率数据</p>
+        </div>
+        <div class="threshold-tag">X阈值=0.15, Y阈值=1.5</div>
+    </header>
+
+    <div class="main-content">
+        <div class="chart-wrapper">
+            <div id="chart"></div>
+            <div class="chart-controls">
+                <button class="chart-btn" onclick="zoomIn()" title="放大">+</button>
+                <button class="chart-btn" onclick="zoomOut()" title="缩小">-</button>
+                <button class="chart-btn" onclick="resetZoom()" title="复位">⟲</button>
+            </div>
+        </div>
+
+        <div class="sidebar">
+            <div class="sidebar-content">
+                <div class="info-card">
+                    <div class="country-name" id="d-name">请选择国家</div>
+                    <div class="country-quadrant" id="d-quadrant">点击图表上的点查看详情</div>
+                    
+                    <div class="data-grid">
+                        <div class="data-item">
+                            <div class="data-label">贸易依赖度 (X)</div>
+                            <div class="data-value" id="d-x">-</div>
+                        </div>
+                        <div class="data-item">
+                            <div class="data-label">安全依附度 (Y)</div>
+                            <div class="data-value" id="d-y">-</div>
+                        </div>
+                        <div class="data-item full-width">
+                            <div class="data-label">互联网普及率 (最新)</div>
+                            <div class="data-value" id="d-net" style="color: #1976D2;">-</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="highlight-section">
+                    <h3>重点关注 (含白俄罗斯/印度):</h3>
+                    <div class="highlight-list" id="priorityList"></div>
+                    
+                    <h3>其他已收录国家:</h3>
+                    <div class="highlight-list" id="otherList"></div>
+                </div>
+
+                <div style="margin-top: 20px; font-size: 12px; color: #666; background: #eee; padding: 10px; border-radius: 6px;">
+                    <strong>操作说明：</strong><br>
+                    • <strong>平移</strong>：按住左键拖动图表<br>
+                    • <strong>缩放</strong>：滚轮或右下角按钮<br>
+                    • <strong>数据</strong>：互联网数据基于最新年份(2023-2024)
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 1. 重点关注名单 (您指定的白俄罗斯、印度及原有重点国家)
+        const priorityNames = [
+            "白俄罗斯", "印度", // 您强调的
+            "泰国", "智利", "挪威", "法国", "芬兰", "阿根廷", "日本", 
+            "南非", "奥地利", "美国", "埃塞俄比亚", "乌干达", "伊朗", 
+            "爱尔兰", "乌克兰", "埃及", "吉尔吉斯斯坦", "越南", "马来西亚", "中国"
+        ];
+
+        // 2. 互联网普及率完整数据 (数据清洗与匹配)
+        const internetRates = {
+            "阿富汗": 18, "阿尔巴尼亚": 83, "阿尔及利亚": 77, "安道尔": 95, "安哥拉": 45, 
+            "安提瓜和巴布达": 78, "阿根廷": 90, "亚美尼亚": 80, "阿鲁巴": 97, "澳大利亚": 97, 
+            "奥地利": 95, "阿塞拜疆": 89, "巴哈马": 95, "巴林": 100, "孟加拉国": 45, 
+            "巴巴多斯": 80, "白俄罗斯": 94, "比利时": 96, "伯利兹": 72, "贝宁": 32, 
+            "百慕大": 98, "不丹": 88, "玻利维亚": 70, "波黑": 86, "博茨瓦纳": 81, 
+            "巴西": 84, "文莱": 99, "保加利亚": 82, "布基纳法索": 17, "布隆迪": 11, 
+            "佛得角": 74, "柬埔寨": 61, "喀麦隆": 42, "加拿大": 94, "中非": 8, 
+            "乍得": 13, "智利": 94, "中国": 92, "哥伦比亚": 77, "科摩罗": 36, 
+            "刚果民主共和国": 31, "刚果共和国": 38, "哥斯达黎加": 85, "科特迪瓦": 41, 
+            "克罗地亚": 84, "古巴": 71, "塞浦路斯": 91, "捷克": 88, "丹麦": 100, 
+            "吉布提": 65, "多米尼加": 91, "厄瓜多尔": 77, "埃及": 73, "萨尔瓦多": 68, 
+            "赤道几内亚": 60, "厄立特里亚": 20, "爱沙尼亚": 92, "斯威士兰": 58, 
+            "埃塞俄比亚": 17, "斐济": 79, "芬兰": 94, "法国": 89, "加蓬": 72, 
+            "冈比亚": 46, "格鲁吉亚": 82, "德国": 94, "加纳": 70, "希腊": 86, 
+            "格林纳达": 74, "危地马拉": 56, "几内亚": 27, "几内亚比绍": 32, "圭亚那": 82, 
+            "海地": 39, "洪都拉斯": 58, "中国香港": 96, "匈牙利": 94, "冰岛": 100, 
+            "印度": 56, "印度尼西亚": 73, "伊朗": 80, "伊拉克": 82, "爱尔兰": 96, 
+            "以色列": 88, "意大利": 89, "牙买加": 89, "日本": 87, "约旦": 93, 
+            "哈萨克斯坦": 93, "肯尼亚": 35, "基里巴斯": 88, "韩国": 98, "科索沃": 89, 
+            "科威特": 100, "吉尔吉斯斯坦": 88, "老挝": 64, "拉脱维亚": 93, "黎巴嫩": 83, 
+            "莱索托": 48, "利比里亚": 23, "利比亚": 88, "列支敦士登": 97, "立陶宛": 89, 
+            "卢森堡": 99, "中国澳门": 89, "马达加斯加": 20, "马拉维": 18, "马来西亚": 98, 
+            "马尔代夫": 85, "马里": 35, "马耳他": 92, "马绍尔群岛": 66, "毛里塔尼亚": 37, 
+            "毛里求斯": 80, "墨西哥": 81, "密克罗尼西亚联邦": 39, "摩尔多瓦": 80, 
+            "蒙古": 83, "黑山": 89, "摩洛哥": 91, "莫桑比克": 20, "缅甸": 59, 
+            "纳米比亚": 64, "瑙鲁": 82, "尼泊尔": 56, "荷兰": 97, "新西兰": 96, 
+            "尼加拉瓜": 58, "尼日尔": 23, "尼日利亚": 39, "北马其顿": 87, "挪威": 99, 
+            "阿曼": 95, "巴基斯坦": 27, "帕劳": 27, "巴拿马": 69, "巴布亚新几内亚": 24, 
+            "巴拉圭": 82, "秘鲁": 82, "菲律宾": 84, "波兰": 89, "葡萄牙": 88, 
+            "波多黎各": 87, "卡塔尔": 100, "罗马尼亚": 91, "俄罗斯": 94, "卢旺达": 34, 
+            "萨摩亚": 58, "圣马力诺": 87, "圣多美和普林西比": 61, "沙特阿拉伯": 100, 
+            "塞内加尔": 61, "塞尔维亚": 88, "塞舌尔": 87, "塞拉利昂": 21, "新加坡": 94, 
+            "斯洛伐克": 90, "斯洛文尼亚": 91, "所罗门群岛": 42, "索马里": 28, "南非": 76, 
+            "南苏丹": 9, "西班牙": 96, "斯里兰卡": 51, "圣基茨和尼维斯": 76, 
+            "圣卢西亚": 70, "圣文森特和格林纳丁斯": 76, "苏丹": 26, "苏里南": 78, 
+            "瑞典": 96, "瑞士": 97, "塔吉克斯坦": 57, "坦桑尼亚": 29, "泰国": 91, 
+            "东帝汶": 34, "多哥": 37, "汤加": 59, "特立尼达和多巴哥": 85, "突尼斯": 72, 
+            "土耳其": 87, "土库曼斯坦": 21, "图瓦卢": 74, "乌干达": 9, "乌克兰": 82, 
+            "阿联酋": 100, "英国": 96, "美国": 93, "乌拉圭": 92, "乌兹别克斯坦": 89, 
+            "瓦努阿图": 46, "委内瑞拉": 62, "越南": 84, "也门": 14, "赞比亚": 33, 
+            "津巴布韦": 38, "阿尔巴尼亚": 83
+        };
+
+        // 3. 基础坐标数据
+        const rawCountries = [
+            // 第一象限
+            {name: "马绍尔群岛", x: 19.0592, y: 2, quadrant: 1},
+            {name: "密克罗尼西亚联邦", x: 0.2532, y: 2, quadrant: 1},
+            {name: "泰国", x: 0.2532, y: 2, quadrant: 1},
+            {name: "智利", x: 0.1872, y: 2, quadrant: 1},
+            {name: "韩国", x: 0.1751, y: 2, quadrant: 1},
+            {name: "秘鲁", x: 0.1526, y: 2, quadrant: 1},
+            {name: "菲律宾", x: 0.1523, y: 2, quadrant: 1},
+            // 第二象限
+            {name: "巴拿马", x: 0.1471, y: 2, quadrant: 2},
+            {name: "帕劳", x: 0.1333, y: 2, quadrant: 2},
+            {name: "澳大利亚", x: 0.1174, y: 2, quadrant: 2},
+            {name: "斯洛文尼亚", x: 0.0907, y: 2, quadrant: 2},
+            {name: "荷兰", x: 0.0903, y: 2, quadrant: 2},
+            {name: "巴西", x: 0.0860, y: 2, quadrant: 2},
+            {name: "巴哈马", x: 0.0858, y: 2, quadrant: 2},
+            {name: "哥斯达黎加", x: 0.0816, y: 2, quadrant: 2},
+            {name: "新西兰", x: 0.0800, y: 2, quadrant: 2},
+            {name: "乌拉圭", x: 0.0799, y: 2, quadrant: 2},
+            {name: "日本", x: 0.0757, y: 2, quadrant: 2},
+            {name: "匈牙利", x: 0.0708, y: 2, quadrant: 2},
+            {name: "斯洛伐克", x: 0.0682, y: 2, quadrant: 2},
+            {name: "捷克", x: 0.0677, y: 2, quadrant: 2},
+            {name: "比利时", x: 0.0592, y: 2, quadrant: 2},
+            {name: "巴拉圭", x: 0.0577, y: 2, quadrant: 2},
+            {name: "洪都拉斯", x: 0.0553, y: 2, quadrant: 2},
+            {name: "萨尔瓦多", x: 0.0548, y: 2, quadrant: 2},
+            {name: "波兰", x: 0.0521, y: 2, quadrant: 2},
+            {name: "阿尔巴尼亚", x: 0.0513, y: 2, quadrant: 2},
+            {name: "希腊", x: 0.0509, y: 2, quadrant: 2},
+            {name: "哥伦比亚", x: 0.0504, y: 2, quadrant: 2},
+            {name: "危地马拉", x: 0.0448, y: 2, quadrant: 2},
+            {name: "德国", x: 0.0429, y: 2, quadrant: 2},
+            {name: "加拿大", x: 0.0420, y: 2, quadrant: 2},
+            {name: "特立尼达和多巴哥", x: 0.0414, y: 2, quadrant: 2},
+            {name: "多米尼加", x: 0.0411, y: 2, quadrant: 2},
+            {name: "丹麦", x: 0.0375, y: 2, quadrant: 2},
+            {name: "保加利亚", x: 0.0374, y: 2, quadrant: 2},
+            {name: "罗马尼亚", x: 0.0353, y: 2, quadrant: 2},
+            {name: "克罗地亚", x: 0.0330, y: 2, quadrant: 2},
+            {name: "土耳其", x: 0.0319, y: 2, quadrant: 2},
+            {name: "瑞典", x: 0.0310, y: 2, quadrant: 2},
+            {name: "北马其顿", x: 0.0309, y: 2, quadrant: 2},
+            {name: "葡萄牙", x: 0.0306, y: 2, quadrant: 2},
+            {name: "意大利", x: 0.0305, y: 2, quadrant: 2},
+            {name: "西班牙", x: 0.0289, y: 2, quadrant: 2},
+            {name: "黑山", x: 0.0279, y: 2, quadrant: 2},
+            {name: "英国", x: 0.0274, y: 2, quadrant: 2},
+            {name: "阿根廷", x: 0.0271, y: 2, quadrant: 2},
+            {name: "芬兰", x: 0.0268, y: 2, quadrant: 2},
+            {name: "爱沙尼亚", x: 0.0267, y: 2, quadrant: 2},
+            {name: "立陶宛", x: 0.0266, y: 2, quadrant: 2},
+            {name: "拉脱维亚", x: 0.0253, y: 2, quadrant: 2},
+            {name: "法国", x: 0.0251, y: 2, quadrant: 2},
+            {name: "挪威", x: 0.0201, y: 2, quadrant: 2},
+            {name: "海地", x: 0.0174, y: 2, quadrant: 2},
+            {name: "冰岛", x: 0.0135, y: 2, quadrant: 2},
+            {name: "卢森堡", x: 0.0082, y: 2, quadrant: 2},
+            // 第三象限
+            {name: "哈萨克斯坦", x: 0.1499, y: 0, quadrant: 3},
+            {name: "巴布亚新几内亚", x: 0.1441, y: 0, quadrant: 3},
+            {name: "东帝汶", x: 0.1338, y: 0, quadrant: 3},
+            {name: "汤加", x: 0.1301, y: 0, quadrant: 3},
+            {name: "南非", x: 0.1300, y: 0, quadrant: 3},
+            {name: "土库曼斯坦", x: 0.1269, y: 0, quadrant: 3},
+            {name: "瑙鲁", x: 0.1235, y: 0, quadrant: 3},
+            {name: "乌兹别克斯坦", x: 0.1212, y: 0, quadrant: 3},
+            {name: "厄瓜多尔", x: 0.1151, y: 0, quadrant: 3},
+            {name: "白俄罗斯", x: 0.1148, y: 0, quadrant: 3},
+            {name: "俄罗斯", x: 0.1122, y: 0, quadrant: 3},
+            {name: "坦桑尼亚", x: 0.1112, y: 0, quadrant: 3},
+            {name: "尼日利亚", x: 0.1096, y: 0, quadrant: 3},
+            {name: "卡塔尔", x: 0.1094, y: 1, quadrant: 3},
+            {name: "津巴布韦", x: 0.1065, y: 0, quadrant: 3},
+            {name: "利比亚", x: 0.1059, y: 0, quadrant: 3},
+            {name: "萨摩亚", x: 0.1054, y: 0, quadrant: 3},
+            {name: "印度尼西亚", x: 0.1053, y: 0, quadrant: 3},
+            {name: "纳米比亚", x: 0.1036, y: 0, quadrant: 3},
+            {name: "约旦", x: 0.1008, y: 1, quadrant: 3},
+            {name: "科威特", x: 0.1007, y: 1, quadrant: 3},
+            {name: "沙特阿拉伯", x: 0.0977, y: 1, quadrant: 3},
+            {name: "马达加斯加", x: 0.0976, y: 0, quadrant: 3},
+            {name: "斐济", x: 0.0925, y: 0, quadrant: 3},
+            {name: "赤道几内亚", x: 0.0898, y: 0, quadrant: 3},
+            {name: "马尔代夫", x: 0.0887, y: 0, quadrant: 3},
+            {name: "南苏丹", x: 0.0885, y: 0, quadrant: 3},
+            {name: "喀麦隆", x: 0.0883, y: 0, quadrant: 3},
+            {name: "苏里南", x: 0.0863, y: 0, quadrant: 3},
+            {name: "索马里", x: 0.0763, y: 0, quadrant: 3},
+            {name: "肯尼亚", x: 0.0758, y: 1, quadrant: 3},
+            {name: "中国澳门", x: 0.0749, y: 0, quadrant: 3},
+            {name: "亚美尼亚", x: 0.0720, y: 0, quadrant: 3},
+            {name: "塞尔维亚", x: 0.0695, y: 0, quadrant: 3},
+            {name: "毛里求斯", x: 0.0693, y: 0, quadrant: 3},
+            {name: "格鲁吉亚", x: 0.0681, y: 0, quadrant: 3},
+            {name: "科摩罗", x: 0.0668, y: 0, quadrant: 3},
+            {name: "多米尼克", x: 0.0667, y: 0, quadrant: 3},
+            {name: "莱索托", x: 0.0667, y: 0, quadrant: 3},
+            {name: "瑞士", x: 0.0666, y: 0, quadrant: 3},
+            {name: "尼加拉瓜", x: 0.0645, y: 0, quadrant: 3},
+            {name: "伯利兹", x: 0.0637, y: 0, quadrant: 3},
+            {name: "巴基斯坦", x: 0.0615, y: 0, quadrant: 3},
+            {name: "圭亚那", x: 0.0610, y: 0, quadrant: 3},
+            {name: "乍得", x: 0.0605, y: 0, quadrant: 3},
+            {name: "委内瑞拉", x: 0.0602, y: 0, quadrant: 3},
+            {name: "墨西哥", x: 0.0592, y: 0, quadrant: 3},
+            {name: "科特迪瓦", x: 0.0581, y: 0, quadrant: 3},
+            {name: "摩洛哥", x: 0.0575, y: 0, quadrant: 3},
+            {name: "玻利维亚", x: 0.0569, y: 0, quadrant: 3},
+            {name: "突尼斯", x: 0.0548, y: 0, quadrant: 3},
+            {name: "孟加拉国", x: 0.0533, y: 0, quadrant: 3},
+            {name: "牙买加", x: 0.0529, y: 0, quadrant: 3},
+            {name: "安提瓜和巴布达", x: 0.0523, y: 0, quadrant: 3},
+            {name: "贝宁", x: 0.0519, y: 0, quadrant: 3},
+            {name: "博茨瓦纳", x: 0.0505, y: 0, quadrant: 3},
+            {name: "尼泊尔", x: 0.0503, y: 0, quadrant: 3},
+            {name: "马里", x: 0.0498, y: 0, quadrant: 3},
+            {name: "卢旺达", x: 0.0489, y: 0, quadrant: 3},
+            {name: "阿尔及利亚", x: 0.0480, y: 0, quadrant: 3},
+            {name: "苏丹", x: 0.0468, y: 0, quadrant: 3},
+            {name: "埃及", x: 0.0457, y: 0, quadrant: 3},
+            {name: "几内亚比绍", x: 0.0446, y: 0, quadrant: 3},
+            {name: "乌克兰", x: 0.0435, y: 0, quadrant: 3},
+            {name: "以色列", x: 0.0430, y: 1, quadrant: 3},
+            {name: "尼日尔", x: 0.0427, y: 1, quadrant: 3},
+            {name: "爱尔兰", x: 0.0417, y: 0, quadrant: 3},
+            {name: "佛得角", x: 0.0413, y: 0, quadrant: 3},
+            {name: "塞舌尔", x: 0.0394, y: 0, quadrant: 3},
+            {name: "印度", x: 0.0356, y: 0, quadrant: 3},
+            {name: "布基纳法索", x: 0.0339, y: 0, quadrant: 3},
+            {name: "中非", x: 0.0335, y: 0, quadrant: 3},
+            {name: "塞浦路斯", x: 0.0330, y: 0, quadrant: 3},
+            {name: "阿塞拜疆", x: 0.0326, y: 0, quadrant: 3},
+            {name: "巴林", x: 0.0309, y: 1, quadrant: 3},
+            {name: "伊朗", x: 0.0308, y: 0, quadrant: 3},
+            {name: "圣文森特和格林纳丁斯", x: 0.0286, y: 0, quadrant: 3},
+            {name: "巴巴多斯", x: 0.0274, y: 0, quadrant: 3},
+            {name: "布隆迪", x: 0.0264, y: 0, quadrant: 3},
+            {name: "乌干达", x: 0.0263, y: 0, quadrant: 3},
+            {name: "摩尔多瓦", x: 0.0258, y: 0, quadrant: 3},
+            {name: "圣多美和普林西比", x: 0.0258, y: 0, quadrant: 3},
+            {name: "马拉维", x: 0.0245, y: 0, quadrant: 3},
+            {name: "埃塞俄比亚", x: 0.0245, y: 0, quadrant: 3},
+            {name: "美国", x: 0.0236, y: 0, quadrant: 3},
+            {name: "圣基茨和尼维斯", x: 0.0234, y: 0, quadrant: 3},
+            {name: "奥地利", x: 0.0229, y: 0, quadrant: 3},
+            {name: "不丹", x: 0.0220, y: 0, quadrant: 3},
+            {name: "阿鲁巴", x: 0.0204, y: 0, quadrant: 3},
+            {name: "格林纳达", x: 0.0197, y: 0, quadrant: 3},
+            {name: "圣卢西亚", x: 0.0168, y: 0, quadrant: 3},
+            {name: "波多黎各", x: 0.0158, y: 0, quadrant: 3},
+            {name: "波黑", x: 0.0147, y: 0, quadrant: 3},
+            {name: "斯威士兰", x: 0.0100, y: 0, quadrant: 3},
+            {name: "圣马力诺", x: 0.0084, y: 0, quadrant: 3},
+            {name: "中国", x: 0.0063, y: 0, quadrant: 3},
+            // 第四象限
+            {name: "利比里亚", x: 2.7692, y: 0, quadrant: 4},
+            {name: "吉尔吉斯斯坦", x: 1.4397, y: 0, quadrant: 4},
+            {name: "蒙古", x: 0.7714, y: 0, quadrant: 4},
+            {name: "中国香港", x: 0.7690, y: 0, quadrant: 4},
+            {name: "吉布提", x: 0.7054, y: 1, quadrant: 4},
+            {name: "越南", x: 0.5561, y: 0, quadrant: 4},
+            {name: "老挝", x: 0.5506, y: 0, quadrant: 4},
+            {name: "马来西亚", x: 0.4821, y: 0, quadrant: 4},
+            {name: "几内亚", x: 0.4541, y: 0, quadrant: 4},
+            {name: "刚果共和国", x: 0.3898, y: 0, quadrant: 4},
+            {name: "柬埔寨", x: 0.3781, y: 0, quadrant: 4},
+            {name: "中国台湾", x: 0.3780, y: 0, quadrant: 4},
+            {name: "多哥", x: 0.3581, y: 0, quadrant: 4},
+            {name: "刚果民主共和国", x: 0.3578, y: 0, quadrant: 4},
+            {name: "所罗门群岛", x: 0.3498, y: 0, quadrant: 4},
+            {name: "阿曼", x: 0.3341, y: 0, quadrant: 4},
+            {name: "塔吉克斯坦", x: 0.2967, y: 0, quadrant: 4},
+            {name: "图瓦卢", x: 0.2696, y: 0, quadrant: 4},
+            {name: "赞比亚", x: 0.2566, y: 0, quadrant: 4},
+            {name: "缅甸", x: 0.2533, y: 0, quadrant: 4},
+            {name: "塞拉利昂", x: 0.2380, y: 0, quadrant: 4},
+            {name: "莫桑比克", x: 0.2320, y: 0, quadrant: 4},
+            {name: "毛里塔尼亚", x: 0.2240, y: 0, quadrant: 4},
+            {name: "新加坡", x: 0.2090, y: 1, quadrant: 4},
+            {name: "伊拉克", x: 0.2054, y: 1, quadrant: 4},
+            {name: "阿联酋", x: 0.1869, y: 1, quadrant: 4},
+            {name: "马耳他", x: 0.1862, y: 0, quadrant: 4},
+            {name: "安哥拉", x: 0.1844, y: 0, quadrant: 4},
+            {name: "冈比亚", x: 0.1840, y: 0, quadrant: 4},
+            {name: "文莱", x: 0.1789, y: 0, quadrant: 4},
+            {name: "瓦努阿图", x: 0.1765, y: 0, quadrant: 4},
+            {name: "加蓬", x: 0.1740, y: 0, quadrant: 4},
+            {name: "塞内加尔", x: 0.1728, y: 0, quadrant: 4},
+            {name: "基里巴斯", x: 0.1725, y: 0, quadrant: 4},
+            {name: "加纳", x: 0.1572, y: 0, quadrant: 4},
+            {name: "也门", x: 0.1539, y: 0, quadrant: 4}
+        ];
+
+        // 3. 数据合并
+        const countriesData = rawCountries.map(c => {
+            return {
+                ...c,
+                internetRate: internetRates[c.name] !== undefined ? internetRates[c.name] : null
+            };
+        });
+
+        // --- 绘图逻辑 ---
+
+        const colors = { 1: '#FF6384', 2: '#36A2EB', 3: '#4BC0C0', 4: '#FF9F40' };
+        const quadNames = {
+            1: '第一象限: 高贸易-高安全', 2: '第二象限: 低贸易-高安全',
+            3: '第三象限: 低贸易-低安全', 4: '第四象限: 高贸易-低安全'
+        };
+
+        function drawChart() {
+            const traces = [1, 2, 3, 4].map(q => {
+                const filtered = countriesData.filter(c => c.quadrant === q);
+                
+                return {
+                    x: filtered.map(c => c.x),
+                    y: filtered.map(c => c.y),
+                    mode: 'markers',
+                    type: 'scatter',
+                    name: `第${q}象限`,
+                    text: filtered.map(c => {
+                        const netStr = c.internetRate ? `${c.internetRate}%` : "暂无数据";
+                        return `<b>${c.name}</b><br>贸易依赖: ${c.x.toFixed(4)}<br>安全依附: ${c.y}<br>互联网普及: ${netStr}`;
+                    }),
+                    hoverinfo: 'text',
+                    marker: {
+                        color: colors[q],
+                        // 重点关注国家点更大
+                        size: filtered.map(c => priorityNames.includes(c.name) ? 14 : 7),
+                        opacity: 0.75,
+                        line: {
+                            color: filtered.map(c => priorityNames.includes(c.name) ? '#1976D2' : 'white'),
+                            width: filtered.map(c => priorityNames.includes(c.name) ? 2 : 0.5)
+                        }
+                    },
+                    customdata: filtered
+                };
+            });
+
+            const layout = {
+                dragmode: 'pan', // 默认平移
+                hovermode: 'closest',
+                xaxis: {
+                    title: '综合贸易依赖度 (X)',
+                    range: [-0.05, 1.8], 
+                    gridcolor: '#eee', zerolinecolor: '#ccc'
+                },
+                yaxis: {
+                    title: '安全依附强度 (Y)',
+                    range: [-0.5, 2.5],
+                    gridcolor: '#eee', zerolinecolor: '#ccc'
+                },
+                shapes: [
+                    {type: 'line', x0: 0.15, x1: 0.15, y0: -10, y1: 10, line: {color: '#999', width: 2, dash: 'dash'}},
+                    {type: 'line', x0: -10, x1: 20, y0: 1.5, y1: 1.5, line: {color: '#999', width: 2, dash: 'dash'}}
+                ],
+                margin: {l: 50, r: 20, t: 30, b: 50},
+                showlegend: false
+            };
+
+            const config = { responsive: true, displayModeBar: false, scrollZoom: true };
+
+            Plotly.newPlot('chart', traces, layout, config);
+
+            document.getElementById('chart').on('plotly_click', function(data) {
+                if(data.points.length > 0) updateSidebar(data.points[0].customdata);
+            });
+        }
+
+        // --- 交互逻辑 ---
+
+        function updateSidebar(c) {
+            document.getElementById('d-name').textContent = c.name;
+            document.getElementById('d-quadrant').textContent = quadNames[c.quadrant];
+            document.getElementById('d-x').textContent = c.x.toFixed(4);
+            document.getElementById('d-y').textContent = c.y;
+            
+            const netElem = document.getElementById('d-net');
+            if (c.internetRate !== null) {
+                netElem.textContent = c.internetRate + '%';
+                netElem.style.color = '#1565C0';
+            } else {
+                netElem.textContent = '暂无数据';
+                netElem.style.color = '#999';
+            }
+
+            // 按钮高亮联动
+            document.querySelectorAll('.tag-btn').forEach(btn => {
+                if(btn.textContent === c.name) {
+                    btn.classList.add('active');
+                    btn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                } else btn.classList.remove('active');
+            });
+        }
+
+        function initTagLists() {
+            const priorityListElem = document.getElementById('priorityList');
+            const otherListElem = document.getElementById('otherList');
+
+            // 1. 渲染重点关注国家
+            priorityNames.forEach(name => {
+                const c = countriesData.find(x => x.name === name);
+                if(c) createBtn(c, priorityListElem, true);
+            });
+
+            // 2. 渲染其他有数据的国家
+            countriesData.forEach(c => {
+                if (!priorityNames.includes(c.name)) {
+                    createBtn(c, otherListElem, false);
+                }
+            });
+        }
+
+        function createBtn(c, container, isPriority) {
+            const btn = document.createElement('button');
+            btn.className = `tag-btn ${isPriority ? 'priority' : ''}`;
+            btn.textContent = c.name;
+            btn.title = `互联网普及率: ${c.internetRate}%`;
+            btn.onclick = () => {
+                updateSidebar(c);
+                Plotly.animate('chart', {
+                    layout: {
+                        'xaxis.range': [c.x - 0.2, c.x + 0.2],
+                        'yaxis.range': [c.y - 0.5, c.y + 0.5]
+                    }
+                }, { transition: { duration: 500 } });
+            };
+            container.appendChild(btn);
+        }
+
+        // 控制功能
+        function zoomIn() { updateZoom(0.3); }
+        function zoomOut() { updateZoom(0.8); } 
+        
+        function updateZoom(factor) {
+            const gd = document.getElementById('chart');
+            if (!gd.layout) return;
+            const xr = gd.layout.xaxis.range;
+            const yr = gd.layout.yaxis.range;
+            const xc = (xr[0] + xr[1]) / 2;
+            const yc = (yr[0] + yr[1]) / 2;
+            
+            let realFactor = factor;
+            if (factor === 0.8) realFactor = 1.5; 
+            
+            Plotly.relayout('chart', {
+                'xaxis.range': [xc - (xr[1]-xr[0])*realFactor/2, xc + (xr[1]-xr[0])*realFactor/2],
+                'yaxis.range': [yc - (yr[1]-yr[0])*realFactor/2, yc + (yr[1]-yr[0])*realFactor/2]
+            });
+        }
+
+        function resetZoom() {
+            Plotly.relayout('chart', { 'xaxis.range': [-0.05, 1.8], 'yaxis.range': [-0.5, 2.5] });
+        }
+
+        drawChart();
+        initTagLists();
+
+    </script>
+</body>
+</html>
